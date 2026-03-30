@@ -14,7 +14,17 @@ Key features over Neo4j MemoryGraph:
 import logging
 from collections import OrderedDict
 
+from mem0.graphs.tools import (
+    DELETE_MEMORY_STRUCT_TOOL_GRAPH,
+    DELETE_MEMORY_TOOL_GRAPH,
+    EXTRACT_ENTITIES_STRUCT_TOOL,
+    EXTRACT_ENTITIES_TOOL,
+    RELATIONS_STRUCT_TOOL,
+    RELATIONS_TOOL,
+)
+from mem0.graphs.utils import EXTRACT_RELATIONS_PROMPT, get_delete_messages
 from mem0.memory.utils import format_entities, sanitize_relationship_for_cypher
+from mem0.utils.factory import EmbedderFactory, LlmFactory
 
 # Required keys for a valid entity/relation from LLM tool calls
 _ENTITY_REQUIRED_KEYS = {"source", "relationship", "destination"}
@@ -32,17 +42,6 @@ except ImportError:
     raise ImportError(
         "rank_bm25 is not installed. Please install it using pip install rank-bm25"
     )
-
-from mem0.graphs.tools import (
-    DELETE_MEMORY_STRUCT_TOOL_GRAPH,
-    DELETE_MEMORY_TOOL_GRAPH,
-    EXTRACT_ENTITIES_STRUCT_TOOL,
-    EXTRACT_ENTITIES_TOOL,
-    RELATIONS_STRUCT_TOOL,
-    RELATIONS_TOOL,
-)
-from mem0.graphs.utils import EXTRACT_RELATIONS_PROMPT, get_delete_messages
-from mem0.utils.factory import EmbedderFactory, LlmFactory
 
 logger = logging.getLogger(__name__)
 
