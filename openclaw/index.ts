@@ -80,10 +80,8 @@ const memoryPlugin = {
     const cfg = mem0ConfigSchema.parse(api.pluginConfig);
     const provider = createProvider(cfg, api);
 
-    // Track current session ID for tool-level session scoping.
-    // NOTE: This is shared mutable state — tools don't receive ctx, so they
-    // read this as a best-effort fallback. Hooks should use ctx.sessionKey
-    // directly and avoid relying on this variable.
+    // Track the latest session ID for CLI/session-scoped fallbacks.
+    // Tools receive ctx directly and should prefer ctx.sessionKey/ctx.agentId.
     let currentSessionId: string | undefined;
 
     // ========================================================================
@@ -92,8 +90,15 @@ const memoryPlugin = {
     const _effectiveUserId = (sessionKey?: string) =>
       effectiveUserId(cfg.userId, sessionKey);
     const _agentUserId = (id: string) => agentUserId(cfg.userId, id);
-    const _resolveUserId = (opts: { agentId?: string; userId?: string }) =>
-      resolveUserId(cfg.userId, opts, currentSessionId);
+    const _resolveUserId = (
+      opts: { agentId?: string; userId?: string },
+      ctx?: { agentId?: string; sessionKey?: string },
+    ) => {
+      if (opts.agentId) return _agentUserId(opts.agentId);
+      if (opts.userId) return opts.userId;
+      if (ctx?.agentId) return _agentUserId(ctx.agentId);
+      return resolveUserId(cfg.userId, {}, ctx?.sessionKey ?? currentSessionId);
+    };
 
     api.logger.info(
       `openclaw-mem0: registered (mode: ${cfg.mode}, user: ${cfg.userId}, graph: ${cfg.enableGraph}, autoRecall: ${cfg.autoRecall}, autoCapture: ${cfg.autoCapture})`,
@@ -139,7 +144,7 @@ const memoryPlugin = {
     // Tools
     // ========================================================================
 
-    registerTools(api, provider, cfg, _resolveUserId, _effectiveUserId, _agentUserId, buildAddOptions, buildSearchOptions, () => currentSessionId);
+    registerTools(api, provider, cfg, _resolveUserId, buildAddOptions, buildSearchOptions);
 
     // ========================================================================
     // CLI Commands
@@ -181,15 +186,15 @@ function registerTools(
   api: OpenClawPluginApi,
   provider: Mem0Provider,
   cfg: Mem0Config,
-  _resolveUserId: (opts: { agentId?: string; userId?: string }) => string,
-  _effectiveUserId: (sessionKey?: string) => string,
-  _agentUserId: (id: string) => string,
+  _resolveUserId: (
+    opts: { agentId?: string; userId?: string },
+    ctx?: { agentId?: string; sessionKey?: string },
+  ) => string,
   buildAddOptions: (userIdOverride?: string, runId?: string, sessionKey?: string) => AddOptions,
   buildSearchOptions: (userIdOverride?: string, limit?: number, runId?: string, sessionKey?: string) => SearchOptions,
-  getCurrentSessionId: () => string | undefined,
 ) {
   api.registerTool(
-    {
+    (ctx) => ({
       name: "memory_search",
       label: "Memory Search",
       description:
@@ -235,14 +240,17 @@ function registerTools(
 
         try {
           let results: MemoryItem[] = [];
-          const uid = _resolveUserId({ agentId, userId });
-          const currentSessionId = getCurrentSessionId();
+          const sessionKey = ctx.sessionKey;
+          const uid = _resolveUserId(
+            { agentId, userId },
+            { agentId: ctx.agentId, sessionKey },
+          );
 
           if (scope === "session") {
-            if (currentSessionId) {
+            if (sessionKey) {
               results = await provider.search(
                 query,
-                buildSearchOptions(uid, limit, currentSessionId),
+                buildSearchOptions(uid, limit, sessionKey),
               );
             }
           } else if (scope === "long-term") {
@@ -257,10 +265,10 @@ function registerTools(
               buildSearchOptions(uid, limit),
             );
             let sessionResults: MemoryItem[] = [];
-            if (currentSessionId) {
+            if (sessionKey) {
               sessionResults = await provider.search(
                 query,
-                buildSearchOptions(uid, limit, currentSessionId),
+                buildSearchOptions(uid, limit, sessionKey),
               );
             }
             // Deduplicate by ID, preferring long-term
@@ -316,12 +324,12 @@ function registerTools(
           };
         }
       },
-    },
+    }),
     { name: "memory_search" },
   );
 
   api.registerTool(
-    {
+    (ctx) => ({
       name: "memory_store",
       label: "Memory Store",
       description:
@@ -361,9 +369,12 @@ function registerTools(
         };
 
         try {
-          const uid = _resolveUserId({ agentId, userId });
-          const currentSessionId = getCurrentSessionId();
-          const runId = !longTerm && currentSessionId ? currentSessionId : undefined;
+          const sessionKey = ctx.sessionKey;
+          const uid = _resolveUserId(
+            { agentId, userId },
+            { agentId: ctx.agentId, sessionKey },
+          );
+          const runId = !longTerm && sessionKey ? sessionKey : undefined;
 
           // Pre-check for near-duplicates so the extraction model has
           // context about existing memories and can UPDATE rather than ADD
@@ -379,7 +390,7 @@ function registerTools(
 
           const result = await provider.add(
             [{ role: "user", content: text }],
-            buildAddOptions(uid, runId, currentSessionId),
+            buildAddOptions(uid, runId, sessionKey),
           );
 
           const added =
@@ -423,7 +434,7 @@ function registerTools(
           };
         }
       },
-    },
+    }),
     { name: "memory_store" },
   );
 
@@ -467,7 +478,7 @@ function registerTools(
   );
 
   api.registerTool(
-    {
+    (ctx) => ({
       name: "memory_list",
       label: "Memory List",
       description:
@@ -501,14 +512,17 @@ function registerTools(
 
         try {
           let memories: MemoryItem[] = [];
-          const uid = _resolveUserId({ agentId, userId });
-          const currentSessionId = getCurrentSessionId();
+          const sessionKey = ctx.sessionKey;
+          const uid = _resolveUserId(
+            { agentId, userId },
+            { agentId: ctx.agentId, sessionKey },
+          );
 
           if (scope === "session") {
-            if (currentSessionId) {
+            if (sessionKey) {
               memories = await provider.getAll({
                 user_id: uid,
-                run_id: currentSessionId,
+                run_id: sessionKey,
                 source: "OPENCLAW",
               });
             }
@@ -518,10 +532,10 @@ function registerTools(
             // "all" — combine both scopes
             const longTerm = await provider.getAll({ user_id: uid, source: "OPENCLAW" });
             let session: MemoryItem[] = [];
-            if (currentSessionId) {
+            if (sessionKey) {
               session = await provider.getAll({
                 user_id: uid,
-                run_id: currentSessionId,
+                run_id: sessionKey,
                 source: "OPENCLAW",
               });
             }
@@ -576,12 +590,12 @@ function registerTools(
           };
         }
       },
-    },
+    }),
     { name: "memory_list" },
   );
 
   api.registerTool(
-    {
+    (ctx) => ({
       name: "memory_forget",
       label: "Memory Forget",
       description:
@@ -621,7 +635,10 @@ function registerTools(
           }
 
           if (query) {
-            const uid = _resolveUserId({ agentId });
+            const uid = _resolveUserId(
+              { agentId },
+              { agentId: ctx.agentId, sessionKey: ctx.sessionKey },
+            );
             const results = await provider.search(
               query,
               buildSearchOptions(uid, 5),
@@ -695,7 +712,7 @@ function registerTools(
           };
         }
       },
-    },
+    }),
     { name: "memory_forget" },
   );
 }
@@ -726,11 +743,12 @@ function registerCli(
         .option("--limit <n>", "Max results", String(cfg.topK))
         .option("--scope <scope>", 'Memory scope: "session", "long-term", or "all"', "all")
         .option("--agent <agentId>", "Search a specific agent's memory namespace")
-        .action(async (query: string, opts: { limit: string; scope: string; agent?: string }) => {
+        .option("--session <sessionKey>", "Session key for session-scoped search")
+        .action(async (query: string, opts: { limit: string; scope: string; agent?: string; session?: string }) => {
           try {
             const limit = parseInt(opts.limit, 10);
             const scope = opts.scope as "session" | "long-term" | "all";
-            const currentSessionId = getCurrentSessionId();
+            const currentSessionId = opts.session ?? getCurrentSessionId();
             const uid = opts.agent ? _agentUserId(opts.agent) : _effectiveUserId(currentSessionId);
 
             let allResults: MemoryItem[] = [];
@@ -745,7 +763,7 @@ function registerCli(
                   allResults.push(...sessionResults.map((r) => ({ ...r, _scope: "session" as const })));
                 }
               } else if (scope === "session") {
-                console.log("No active session ID available for session-scoped search.");
+                console.log("No active session ID available for session-scoped search. Pass --session <sessionKey>.");
                 return;
               }
             }
