@@ -1,4 +1,25 @@
-declare module "openclaw/plugin-sdk" {
+declare module "openclaw/plugin-sdk/plugin-entry" {
+  export interface OpenClawPluginToolContext {
+    config?: Record<string, unknown>;
+    workspaceDir?: string;
+    agentDir?: string;
+    agentId?: string;
+    sessionKey?: string;
+    sessionId?: string;
+    messageChannel?: string;
+    agentAccountId?: string;
+    requesterSenderId?: string;
+    senderIsOwner?: boolean;
+    sandboxed?: boolean;
+  }
+
+  export type OpenClawPluginToolFactory =
+    (ctx: OpenClawPluginToolContext) =>
+      | Record<string, unknown>
+      | Record<string, unknown>[]
+      | null
+      | undefined;
+
   export interface OpenClawPluginApi {
     pluginConfig: Record<string, unknown>;
     logger: {
@@ -9,7 +30,7 @@ declare module "openclaw/plugin-sdk" {
     };
     resolvePath(p: string): string;
     registerTool(
-      definition: Record<string, unknown>,
+      definition: Record<string, unknown> | OpenClawPluginToolFactory,
       metadata?: Record<string, unknown>,
     ): void;
     on(
@@ -27,4 +48,17 @@ declare module "openclaw/plugin-sdk" {
     }): void;
     [key: string]: unknown;
   }
+
+  export interface OpenClawPluginDefinition {
+    id: string;
+    name: string;
+    description: string;
+    kind?: "memory" | "context-engine";
+    configSchema?: Record<string, unknown>;
+    register(api: OpenClawPluginApi): void;
+  }
+
+  export function definePluginEntry(
+    definition: OpenClawPluginDefinition,
+  ): OpenClawPluginDefinition;
 }

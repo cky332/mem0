@@ -68,9 +68,11 @@ The `agentId` is always namespaced under the configured `userId` (e.g. `agentId:
 
 ### Concurrency safety
 
-Lifecycle hooks (`before_agent_start`, `agent_end`) use `ctx.sessionKey` directly from the event context rather than shared mutable state. This prevents race conditions when multiple sessions run concurrently (e.g. multiple Telegram users chatting simultaneously).
+Lifecycle hooks (`before_prompt_build`, `agent_end`) use `ctx.sessionKey` directly from the event context rather than shared mutable state. This prevents race conditions when multiple sessions run concurrently (e.g. multiple Telegram users chatting simultaneously).
 
-Tools still read from a best-effort `currentSessionId` variable (since tools don't receive `ctx`), but hooks — where the critical recall and capture logic runs — are fully concurrency-safe.
+Agent tools are registered via OpenClaw's tool factory context and use `ctx.sessionKey` directly, so session-scoped tool calls stay isolated across concurrent sessions as well.
+
+The CLI's `openclaw mem0 search --scope session` helper still relies on the process-local last active session ID, so treat session-scoped CLI inspection as best-effort rather than authoritative across concurrent gateway activity.
 
 ### Non-interactive trigger filtering
 
@@ -80,6 +82,18 @@ The plugin automatically skips recall and capture for non-interactive triggers: 
 
 ```bash
 openclaw plugins install @mem0/openclaw-mem0
+```
+
+Then select this plugin as the active memory backend in your `openclaw.json`:
+
+```json5
+{
+  "plugins": {
+    "slots": {
+      "memory": "openclaw-mem0"
+    }
+  }
+}
 ```
 
 ### Understanding `userId`
@@ -101,12 +115,20 @@ All memories are scoped to this `userId` — different values create separate me
 Get an API key from [app.mem0.ai](https://app.mem0.ai), then add to your `openclaw.json`:
 
 ```json5
-// plugins.entries
-"openclaw-mem0": {
-  "enabled": true,
-  "config": {
-    "apiKey": "${MEM0_API_KEY}",
-    "userId": "alice"  // any unique identifier you choose for this user
+{
+  "plugins": {
+    "slots": {
+      "memory": "openclaw-mem0"
+    },
+    "entries": {
+      "openclaw-mem0": {
+        "enabled": true,
+        "config": {
+          "apiKey": "${MEM0_API_KEY}",
+          "userId": "alice"  // any unique identifier you choose for this user
+        }
+      }
+    }
   }
 }
 ```
@@ -116,11 +138,20 @@ Get an API key from [app.mem0.ai](https://app.mem0.ai), then add to your `opencl
 No Mem0 key needed. Requires `OPENAI_API_KEY` for default embeddings/LLM.
 
 ```json5
-"openclaw-mem0": {
-  "enabled": true,
-  "config": {
-    "mode": "open-source",
-    "userId": "alice"  // any unique identifier you choose for this user
+{
+  "plugins": {
+    "slots": {
+      "memory": "openclaw-mem0"
+    },
+    "entries": {
+      "openclaw-mem0": {
+        "enabled": true,
+        "config": {
+          "mode": "open-source",
+          "userId": "alice"  // any unique identifier you choose for this user
+        }
+      }
+    }
   }
 }
 ```
